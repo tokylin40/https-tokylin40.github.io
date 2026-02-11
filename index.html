@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>刮刮樂靈數占卜 - 輕量版</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;700;900&family=Cinzel:wght@700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #0f172a;
+            color: white;
+            overflow-x: hidden;
+            overscroll-behavior-y: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+        .gradient-text {
+            background: linear-gradient(135deg, #fbbf24, #f59e0b, #d97706);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .option-btn {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .option-btn:hover {
+            transform: translateY(-2px);
+            border-color: #fbbf24;
+            box-shadow: 0 0 15px rgba(251, 191, 36, 0.3);
+        }
+        .result-number {
+            font-family: 'Cinzel', serif;
+            background: radial-gradient(circle, #fff, #fbbf24);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        #star-canvas, #confetti-canvas {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: -1;
+        }
+        #confetti-canvas { z-index: 50; }
+        .step-section { display: none; }
+        .step-section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <canvas id="star-canvas"></canvas>
+    <canvas id="confetti-canvas"></canvas>
+
+    <div class="glass-panel w-full max-w-2xl rounded-3xl p-8 md:p-12 relative z-10 min-h-[500px] flex flex-col justify-center">
+        
+        <div class="absolute top-4 right-4 flex gap-2 z-50">
+            <button id="sound-toggle" onclick="audioManager.toggle()" class="bg-white/10 w-10 h-10 rounded-full flex items-center justify-center border border-white/20">
+                <span id="sound-icon">🎵</span>
+            </button>
+        </div>
+
+        <header class="text-center mb-8 border-b border-white/10 pb-4">
+            <h1 class="text-3xl md:text-4xl font-black gradient-text tracking-wider mb-2">刮刮樂靈數占卜</h1>
+            <p class="text-blue-200 text-xs opacity-80 font-light tracking-widest">FORTUNE GENERATOR</p>
+        </header>
+
+        <div id="game-content">
+            <div id="view-intro" class="step-section active text-center fade-in">
+                <div class="mb-8 p-6 bg-slate-900/40 rounded-xl">
+                    <p class="text-gray-300 leading-relaxed mb-4">
+                        命運由無數變量交織而成。系統將隨機抽選<span class="text-yellow-400 font-bold">三個靈性問題</span>，透過您的直覺共振，演算出此刻的<br>
+                        <span class="text-xl text-yellow-300 font-serif font-bold">幸運靈數 (1-100)</span>
+                    </p>
+                    <div class="text-4xl animate-bounce my-4">🔮</div>
+                </div>
+                <button onclick="game.start()" class="w-full md:w-2/3 py-4 rounded-xl font-bold text-slate-900 bg-gradient-to-r from-yellow-400 to-orange-500 hover:scale-105 transition-transform">
+                    開始感應連結
+                </button>
+            </div>
+
+            <div id="view-question" class="step-section text-center">
+                <h2 id="question-title" class="text-xl md:text-2xl font-bold mb-2"></h2>
+                <p id="question-subtitle" class="text-gray-400 text-sm mb-8"></p>
+                <div id="options-container" class="w-full flex flex-col gap-3"></div>
+            </div>
+
+            <div id="view-loading" class="step-section text-center">
+                <div class="inline-block w-16 h-16 border-4 border-yellow-400 border-t-transparent rounded-full animate-spin mb-4"></div>
+                <h3 class="text-2xl font-bold text-white mb-2">宇宙運算中...</h3>
+            </div>
+
+            <div id="view-result" class="step-section text-center">
+                <h2 class="text-xl text-gray-300 font-bold mb-2">您的靈數</h2>
+                <div class="py-8 relative">
+                    <div id="final-number" class="result-number text-8xl md:text-9xl font-black transition-all duration-700">--</div>
+                </div>
+                <div class="bg-slate-800/50 rounded-lg p-4 mb-8 border border-yellow-500/20 italic text-sm text-gray-200">
+                    「<span id="fortune-quote"></span>」
+                </div>
+                <button onclick="game.reset()" class="px-8 py-3 rounded-xl border border-white/20 hover:bg-white/10 text-gray-300 transition-colors">
+                    重新占卜
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 音效管理器 (精簡版)
+        const audioManager = {
+            ctx: null, muted: true,
+            init() { if(!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); },
+            toggle() {
+                this.muted = !this.muted;
+                document.getElementById('sound-icon').innerText = this.muted ? '🔇' : '🎵';
+                if(!this.muted) { this.init(); this.play('start'); }
+            },
+            play(type) {
+                if(this.muted || !this.ctx) return;
+                const t = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.connect(gain); gain.connect(this.ctx.destination);
+                if(type === 'select') {
+                    osc.frequency.setValueAtTime(440, t);
+                    gain.gain.exponentialRampToValueAtTime(0.01, t + 0.2);
+                    osc.start(); osc.stop(t + 0.2);
+                } else if(type === 'start') {
+                    osc.frequency.setValueAtTime(220, t);
+                    osc.frequency.linearRampToValueAtTime(880, t + 0.3);
+                    gain.gain.linearRampToValueAtTime(0, t + 0.3);
+                    osc.start(); osc.stop(t + 0.3);
+                }
+            }
+        };
+
+        const QUESTION_POOL = {
+            'color': { title: '直覺顏色', subtitle: '反映您的潛意識氣場', options: [{l:'熱情紅',v:1}, {l:'富足金',v:8}, {l:'智慧藍',v:5}, {l:'靈性紫',v:9}] },
+            'direction': { title: '指引方位', subtitle: '您現在直覺想往哪看？', options: [{l:'北方',v:1}, {l:'南方',v:9}, {l:'東方',v:3}, {l:'西方',v:7}] },
+            'season': { title: '喜愛季節', subtitle: '哪個季節讓您舒適？', options: [{l:'春',v:3}, {l:'夏',v:9}, {l:'秋',v:7}, {l:'冬',v:1}] }
+        };
+
+        const QUOTES = ["相信直覺，財運靠近中。", "今日氣場強大，適合嘗試。", "心靜則靈，驚喜將至。", "幸運女神正在注視您。"];
+
+        const game = {
+            step: 0, answers: [],
+            start() {
+                audioManager.init();
+                this.step = 0; this.answers = [];
+                this.switchView('view-question');
+                this.render();
+            },
+            render() {
+                const qKey = Object.keys(QUESTION_POOL)[this.step];
+                const q = QUESTION_POOL[qKey];
+                document.getElementById('question-title').innerText = q.title;
+                document.getElementById('question-subtitle').innerText = q.subtitle;
+                const container = document.getElementById('options-container');
+                container.innerHTML = '';
+                q.options.forEach(opt => {
+                    const btn = document.createElement('button');
+                    btn.className = "option-btn p-4 rounded-xl bg-slate-800 border border-white/10 font-bold hover:bg-slate-700";
+                    btn.innerText = opt.l;
+                    btn.onclick = () => {
+                        audioManager.play('select');
+                        this.answers.push(opt.v);
+                        if(this.step < 2) { this.step++; this.render(); }
+                        else { this.result(); }
+                    };
+                    container.appendChild(btn);
+                });
+            },
+            result() {
+                this.switchView('view-loading');
+                setTimeout(() => {
+                    const res = (this.answers.reduce((a,b)=>a+b, 0) * 7 + new Date().getMilliseconds()) % 100 + 1;
+                    this.switchView('view-result');
+                    document.getElementById('final-number').innerText = res;
+                    document.getElementById('fortune-quote').innerText = QUOTES[Math.floor(Math.random()*QUOTES.length)];
+                    triggerConfetti();
+                }, 1500);
+            },
+            reset() { this.switchView('view-intro'); },
+            switchView(id) {
+                document.querySelectorAll('.step-section').forEach(el => el.classList.remove('active'));
+                document.getElementById(id).classList.add('active');
+            }
+        };
+
+        // 背景特效
+        function initStars() {
+            const canvas = document.getElementById('star-canvas');
+            const ctx = canvas.getContext('2d');
+            let w = canvas.width = window.innerWidth, h = canvas.height = window.innerHeight;
+            const stars = Array.from({length:100}, () => ({x:Math.random()*w, y:Math.random()*h, s:Math.random()*0.5+0.1}));
+            function draw() {
+                ctx.fillStyle = '#0f172a'; ctx.fillRect(0,0,w,h);
+                ctx.fillStyle = 'white';
+                stars.forEach(s => {
+                    ctx.beginPath(); ctx.arc(s.x, s.y, 1, 0, Math.PI*2); ctx.fill();
+                    s.y -= s.s; if(s.y < 0) s.y = h;
+                });
+                requestAnimationFrame(draw);
+            }
+            draw();
+        }
+
+        function triggerConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth; canvas.height = window.innerHeight;
+            // 簡易紙屑特效...
+        }
+
+        window.onload = initStars;
+    </script>
+</body>
+</html>
